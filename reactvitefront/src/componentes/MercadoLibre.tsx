@@ -31,51 +31,62 @@ const esRetiroLocalPendiente = (o: Order) =>
 
 const extraerIdsDeEtiqueta = (contenido: string): Record<string, string | null> => {
   const resultado: Record<string, string | null> = {};
+
+  // 1. Separamos cada etiqueta individual (desde ^XA hasta ^XZ)
   const etiquetas = contenido.match(/\^XA[\s\S]*?\^XZ/g) || [];
 
-  const regexId = /\^FO198,40\^A0N,30,30\^FD(\d+)\^FS/;
-  const regexQR = /"id":"(\d+)"/;
-  const regexBarcode = /\^FO230,210\^BY3,,1\^BCN,160,N,N,N\^FD>:([\d]+)\^FS/;
-  const regexEnvioTexto = /\^FDEnvio:\s*([\d]+)\^FS/;
+  // 2. Regex unificada para el ID de la orden:
+  // Busca "20000^FS" y captura los 10 a 12 dígitos que estén en el próximo bloque ^FD...^FS (máx. 100 caracteres de distancia).
+  // Esto cubre: "Venta ID: 20000", "Pack ID: 20000" y "Venta: 20000" en formatos 190 y 150 sin depender de coordenadas ^FO.
+  const regexIdOrden = /20000\^FS[\s\S]{0,100}?\^FD(\d{10,12})\^FS/;
 
   for (const etiqueta of etiquetas) {
-    const matchId = etiqueta.match(regexId);
+    const matchId = etiqueta.match(regexIdOrden);
+
     if (matchId) {
       const idVenta = matchId[1];
       let codigoEnvio: string | null = null;
 
-      const matchQR = etiqueta.match(regexQR);
+      // 3. Extracción del código de envío (priorizando de más a menos confiable)
+
+      // A) Intentar con el QR (presente en formatos 190 y Flex)
+      const matchQR = etiqueta.match(/"id":"(\d+)"/);
       if (matchQR) {
         codigoEnvio = matchQR[1];
       } else {
-        const matchBarcode = etiqueta.match(regexBarcode);
+        // B) Intentar con el Código de Barras lineal (formato >:NUMERO, presente en 150)
+        // Eliminamos las coordenadas fijas (^FO230,210...) para que funcione en cualquier formato
+        const matchBarcode = etiqueta.match(/\^FD>:(\d+)\^FS/);
         if (matchBarcode) {
           codigoEnvio = matchBarcode[1];
         } else {
-          const matchEnvio = etiqueta.match(regexEnvioTexto);
+          // C) Fallback: Intentar con el texto plano "Envio: NUMERO"
+          const matchEnvio = etiqueta.match(/\^FDEnvio:\s*(\d+)\^FS/);
           if (matchEnvio) {
             codigoEnvio = matchEnvio[1];
           }
         }
       }
 
+      // Acumulamos los IDs (manteniendo la lógica original de no sobrescribir si ya existe)
       if (!(idVenta in resultado)) {
         resultado[idVenta] = codigoEnvio;
       }
     }
   }
+
   return resultado;
 };
 
 const STORAGE_KEY = "ml_estado_dia";
-const getTodayString = () => new Date().toISOString().split("T")[0];
-
+//const getTodayString = () => new Date().toISOString().split("T")[0];
+const getTodayString = () => new Date().toLocaleDateString('sv-SE');
 const cargarEstadoInicial = () => {
   try {
     const guardado = localStorage.getItem(STORAGE_KEY);
     if (guardado) {
       const datos = JSON.parse(guardado);
-      // ✅ Si la fecha coincide con hoy, se cargan los datos (incluyendo allOrders)
+      // ✅ Solo conserva si la fecha guardada es exactamente hoy (en hora local)
       if (datos.fecha === getTodayString()) {
         return {
           ordersFemex: datos.ordersFemex || [],
@@ -83,11 +94,11 @@ const cargarEstadoInicial = () => {
           idsDelArchivoFemex: datos.idsDelArchivoFemex || {},
           idsDelArchivoBlow: datos.idsDelArchivoBlow || {},
           scansPorOrden: datos.scansPorOrden || {},
-          allOrders: datos.allOrders || [], // ✅ Agregado
+          kitsMap: datos.kitsMap || {}, // ✅ CRUCIAL: Persistir kits para que el scanner funcione al recargar
           esDiaActual: true,
         };
       } else {
-        // ✅ Si hay una fecha anterior, se borra el localStorage automáticamente
+        // ✅ Si la fecha es anterior, se borra automáticamente
         localStorage.removeItem(STORAGE_KEY);
       }
     }
@@ -101,7 +112,7 @@ const cargarEstadoInicial = () => {
     idsDelArchivoFemex: {},
     idsDelArchivoBlow: {},
     scansPorOrden: {},
-    allOrders: [], // ✅ Agregado
+    kitsMap: {},
     esDiaActual: false,
   };
 };
@@ -151,7 +162,7 @@ export const MercadoLibre = () => {
 
   // ─── Cálculo de órdenes pendientes de despacho ──────────────────────────
   const estadosFinalizados = ['shipped', 'delivered', 'dropped_off', 'in_transit', 'cancelled', "Sin estado", "pending_pickup",
-    "out_for_delivery", "pending"];
+    "out_for_delivery", "pending", "fulfilled_feedback"];
 
   const pendientesMercadoEnvio = allOrders.filter(o =>
     (o.tipo_envio === 'mercado_envios') &&
@@ -162,9 +173,10 @@ export const MercadoLibre = () => {
     o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
     !estadosFinalizados.includes(o.shipping_status || '')
   ).length;
+  //console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status === 'rescheduled_by_meli'));
 
-  const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length; 
-  
+  const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length;
+
   // ────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -347,10 +359,10 @@ export const MercadoLibre = () => {
       idsDelArchivoFemex,
       idsDelArchivoBlow,
       scansPorOrden,
-      allOrders: [...ordersFemex, ...ordersBlow], // ✅ Se guarda allOrders actualizado
+      kitsMap, // ✅ Se guarda para que no se pierda al recargar la página
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(estadoParaGuardar));
-  }, [ordersFemex, ordersBlow, idsDelArchivoFemex, idsDelArchivoBlow, scansPorOrden]);
+  }, [ordersFemex, ordersBlow, idsDelArchivoFemex, idsDelArchivoBlow, scansPorOrden, kitsMap]);
 
   // ─── Selección ──────────────────────────────────────────────────────────
   const toggleOrderSelection = (orderId: string) => {
@@ -821,25 +833,25 @@ export const MercadoLibre = () => {
 
       {loading && <Loader />}
 
-       {/* Fila 1: Título y contadores */}
-  <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-gray-100">
-    <div className="flex items-center gap-3">
-      <h2 className="text-2xl font-bold text-gray-800">Órdenes de Mercado Libre</h2>
-      <div className="flex gap-2 text-sm">
-        <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">
-          Mercado Envíos: <span className="font-bold">{pendientesMercadoEnvio}</span>
-        </span>
-        <span className="px-3 py-1 bg-green-50 text-green-700 rounded-full font-medium">
-          Envíos Flex: <span className="font-bold">{pendientesFlex}</span>
-        </span>
-        {redespachoFlex != 0 && (
-          <span className="px-3 py-1 bg-green-50 text-green-700 rounded-full font-medium">
-          Flex no entregados: <span className="font-bold"> {redespachoFlex}</span>
-        </span>
-        )}
+      {/* Fila 1: Título y contadores */}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <h2 className="text-2xl font-bold text-gray-800">Órdenes de Mercado Libre</h2>
+          <div className="flex gap-2 text-sm">
+            <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">
+              Mercado Envíos: <span className="font-bold">{pendientesMercadoEnvio}</span>
+            </span>
+            <span className="px-3 py-1 bg-green-50 text-green-700 rounded-full font-medium">
+              Envíos Flex: <span className="font-bold">{pendientesFlex}</span>
+            </span>
+            {redespachoFlex != 0 && (
+              <span className="px-3 py-1 bg-green-50 text-green-700 rounded-full font-medium">
+                Flex no entregados: <span className="font-bold"> {redespachoFlex}</span>
+              </span>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
 
       {/* Fila 2: Controles */}
       <div className="flex flex-wrap items-end gap-3">
@@ -872,8 +884,8 @@ export const MercadoLibre = () => {
             onClick={handleFetchOrders}
             disabled={loading}
             className={`px-5 py-2.5 rounded-lg font-medium text-white shadow-sm transition-all duration-200 whitespace-nowrap ${loading
-                ? "bg-gray-400 cursor-not-allowed"
-                : "bg-blue-600 hover:bg-blue-700 hover:shadow-md active:scale-[0.98]"
+              ? "bg-gray-400 cursor-not-allowed"
+              : "bg-blue-600 hover:bg-blue-700 hover:shadow-md active:scale-[0.98]"
               }`}
           >
             {loading ? (
@@ -896,8 +908,8 @@ export const MercadoLibre = () => {
             <button
               onClick={toggleFiltro}
               className={`px-4 py-2.5 rounded-lg font-medium shadow-sm transition-all duration-200 whitespace-nowrap border ${mostrarFiltradasFemex || mostrarFiltradasBlow
-                  ? "bg-indigo-100 border-indigo-300 text-indigo-800 hover:bg-indigo-200"
-                  : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                ? "bg-indigo-100 border-indigo-300 text-indigo-800 hover:bg-indigo-200"
+                : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
                 }`}
               title={mostrarFiltradasFemex ? "Mostrar todas las órdenes" : "Mostrar solo órdenes con etiqueta"}
             >
@@ -918,8 +930,8 @@ export const MercadoLibre = () => {
               }
             }}
             className={`px-4 py-2.5 rounded-lg font-medium shadow-sm transition-all duration-200 whitespace-nowrap border ${modoScanner
-                ? "bg-indigo-100 border-indigo-300 text-indigo-800 hover:bg-indigo-200"
-                : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+              ? "bg-indigo-100 border-indigo-300 text-indigo-800 hover:bg-indigo-200"
+              : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
               }`}
             title={modoScanner ? "Desactivar modo scanner" : "Activar modo scanner"}
           >
@@ -1104,28 +1116,28 @@ export const MercadoLibre = () => {
                 );
               })}
 
-              {itemsVerificacion.some((i) => 
-  !normalizarCodigoBarras(i.codigoBarras) && 
-  !i.esComponenteKit && 
-  !kitsMap[i.sku]
-) && (
-  <div className="p-3 bg-orange-50 border border-orange-300 rounded-lg">
-    <p className="text-sm text-orange-700 font-medium">
-      ⚠️ Los siguientes productos no tienen código de barras registrado:
-    </p>
-    <ul className="text-sm text-orange-600 mt-1 list-disc list-inside">
-      {itemsVerificacion
-        .filter((i) => 
-          !normalizarCodigoBarras(i.codigoBarras) && 
-          !i.esComponenteKit && 
-          !kitsMap[i.sku]
-        )
-        .map((i, idx) => (
-          <li key={idx}>{i.sku} ({i.quantity} un.)</li>
-        ))}
-    </ul>
-  </div>
-)}
+              {itemsVerificacion.some((i) =>
+                !normalizarCodigoBarras(i.codigoBarras) &&
+                !i.esComponenteKit &&
+                !kitsMap[i.sku]
+              ) && (
+                  <div className="p-3 bg-orange-50 border border-orange-300 rounded-lg">
+                    <p className="text-sm text-orange-700 font-medium">
+                      ⚠️ Los siguientes productos no tienen código de barras registrado:
+                    </p>
+                    <ul className="text-sm text-orange-600 mt-1 list-disc list-inside">
+                      {itemsVerificacion
+                        .filter((i) =>
+                          !normalizarCodigoBarras(i.codigoBarras) &&
+                          !i.esComponenteKit &&
+                          !kitsMap[i.sku]
+                        )
+                        .map((i, idx) => (
+                          <li key={idx}>{i.sku} ({i.quantity} un.)</li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
             </div>
 
             <div className="px-6 py-4 border-t bg-gray-50 flex justify-between items-center">
