@@ -173,7 +173,8 @@ export const MercadoLibre = () => {
     o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
     !estadosFinalizados.includes(o.shipping_status || '')
   ).length;
-  //console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status === 'rescheduled_by_meli'));
+  //console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
+  //  !estadosFinalizados.includes(o.shipping_status || '')  ));
 
   const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length;
 
