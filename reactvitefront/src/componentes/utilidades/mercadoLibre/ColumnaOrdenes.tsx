@@ -33,6 +33,9 @@ const getShippingStatusLabel = (status?: string): { label: string; color: string
     no_shipping: { label: "📭 Sin etiqueta", color: "bg-amber-100 text-amber-800" },
     ready_to_ship: { label: "📦 Despachado", color: "bg-indigo-100 text-indigo-800" },
     out_for_delivery: { label: "🚚 En camino", color: "bg-indigo-100 text-indigo-800" },
+    buyer_rescheduled: { label: "Reprogramado por comprador", color: "bg-indigo-100 text-indigo-800" },
+    rescheduled_by_meli: { label: "Reprogramado por Meli", color: "bg-red-100 text-red-800" },
+  
     
   };
   return statusMap[status || "unknown"] || { label: "Sin estado", color: "bg-gray-100 text-gray-800" };

@@ -170,11 +170,15 @@ export const MercadoLibre = () => {
   ).length;
 
   const pendientesFlex = allOrders.filter(o =>
-    o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
+    o.tipo_envio === 'flex' && o.shipping_status != "buyer_rescheduled" && o.shipping_status != "rescheduled_by_meli" &&
     !estadosFinalizados.includes(o.shipping_status || '')
   ).length;
-  //console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
-  //  !estadosFinalizados.includes(o.shipping_status || '')  ));
+  // console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
+  //   !estadosFinalizados.includes(o.shipping_status || '')  ));
+// console.log(allOrders.filter(o =>
+//     (o.tipo_envio === 'mercado_envios') &&
+//     (o.shipping_status === 'printed' || o.shipping_status === 'ready_to_print')
+//   ));
 
   const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length;
 
@@ -937,9 +941,9 @@ export const MercadoLibre = () => {
             title={modoScanner ? "Desactivar modo scanner" : "Activar modo scanner"}
           >
             {modoScanner ? (
-              <span className="flex items-center gap-1.5">📡 Scanner activo</span>
+              <span className="flex items-center gap-1.5">📡 Desavtivar Scanner</span>
             ) : (
-              <span className="flex items-center gap-1.5">📡 Modo Scanner</span>
+              <span className="flex items-center gap-1.5">📡 Activar Scanner</span>
             )}
           </button>
         </div>
