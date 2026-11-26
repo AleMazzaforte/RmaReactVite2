@@ -9,6 +9,7 @@ interface OrderItem {
 
 interface Order {
   numeroOperacion: string;
+  shipping_id?: string;
   buyer_nickname: string;
   seller_nickname: string;
   date_created: string;
@@ -123,6 +124,11 @@ export const generateEnviosPDF = (orders: Order[], selectedOrders: Set<string>) 
       hour12: false
     });
     doc.text(`Fecha: ${formattedDate}`, margin + 5, currentY);
+    if (order.shipping_id) {
+      doc.setFontSize(12);
+      doc.setFont("helvetica", "bold"); 
+      doc.text(`Envío: ${order.shipping_id}`, margin + 95, currentY);
+    }
     currentY += 8;
 
     doc.setFont("helvetica", "bold");

@@ -31,52 +31,37 @@ const esRetiroLocalPendiente = (o: Order) =>
 
 const extraerIdsDeEtiqueta = (contenido: string): Record<string, string | null> => {
   const resultado: Record<string, string | null> = {};
-
-  // 1. Separamos cada etiqueta individual (desde ^XA hasta ^XZ)
   const etiquetas = contenido.match(/\^XA[\s\S]*?\^XZ/g) || [];
 
-  // 2. Regex unificada para el ID de la orden:
-  // Busca "20000^FS" y captura los 10 a 12 dígitos que estén en el próximo bloque ^FD...^FS (máx. 100 caracteres de distancia).
-  // Esto cubre: "Venta ID: 20000", "Pack ID: 20000" y "Venta: 20000" en formatos 190 y 150 sin depender de coordenadas ^FO.
-  const regexIdOrden = /20000\^FS[\s\S]{0,100}?\^FD(\d{10,12})\^FS/;
-
   for (const etiqueta of etiquetas) {
-    const matchId = etiqueta.match(regexIdOrden);
+    // 1. Extraer el ID de Envío del QR (es el más confiable y está en todas las etiquetas nuevas)
+    // Ejemplo en ZPL: "id":"48582769562"
+    const matchQR = etiqueta.match(/"id":"(\d+)"/);
+    let shippingId: string | null = null;
 
-    if (matchId) {
-      const idVenta = matchId[1];
-      let codigoEnvio: string | null = null;
-
-      // 3. Extracción del código de envío (priorizando de más a menos confiable)
-
-      // A) Intentar con el QR (presente en formatos 190 y Flex)
-      const matchQR = etiqueta.match(/"id":"(\d+)"/);
-      if (matchQR) {
-        codigoEnvio = matchQR[1];
-      } else {
-        // B) Intentar con el Código de Barras lineal (formato >:NUMERO, presente en 150)
-        // Eliminamos las coordenadas fijas (^FO230,210...) para que funcione en cualquier formato
-        const matchBarcode = etiqueta.match(/\^FD>:(\d+)\^FS/);
-        if (matchBarcode) {
-          codigoEnvio = matchBarcode[1];
-        } else {
-          // C) Fallback: Intentar con el texto plano "Envio: NUMERO"
-          const matchEnvio = etiqueta.match(/\^FDEnvio:\s*(\d+)\^FS/);
-          if (matchEnvio) {
-            codigoEnvio = matchEnvio[1];
-          }
-        }
+    if (matchQR) {
+      shippingId = matchQR[1];
+    } else {
+      // Fallback: Código de barras lineal (ej: >:48566570819 o directo)
+      const matchBarcode = etiqueta.match(/\^FD>:?(\d{10,12})\^FS/);
+      if (matchBarcode) {
+        shippingId = matchBarcode[1];
       }
+    }
 
-      // Acumulamos los IDs (manteniendo la lógica original de no sobrescribir si ya existe)
-      if (!(idVenta in resultado)) {
-        resultado[idVenta] = codigoEnvio;
+    if (shippingId) {
+      // Usamos el shippingId como clave y valor, ya que el numeroOperacion ya no está en la etiqueta
+      if (!(shippingId in resultado)) {
+        resultado[shippingId] = shippingId;
       }
     }
   }
 
   return resultado;
 };
+
+const getShippingIdFromOrder = (o: Order) => String(o.shipping_id || "");
+
 
 const STORAGE_KEY = "ml_estado_dia";
 //const getTodayString = () => new Date().toISOString().split("T")[0];
@@ -175,10 +160,13 @@ export const MercadoLibre = () => {
   ).length;
   // console.log(allOrders.filter(o=> o.tipo_envio === 'flex' && o.shipping_status != "rescheduled_by_meli" &&
   //   !estadosFinalizados.includes(o.shipping_status || '')  ));
-// console.log(allOrders.filter(o =>
-//     (o.tipo_envio === 'mercado_envios') &&
-//     (o.shipping_status === 'printed' || o.shipping_status === 'ready_to_print')
-//   ));
+  // console.log(allOrders.filter(o =>
+  //     (o.tipo_envio === 'mercado_envios') &&
+  //     (o.shipping_status === 'printed' || o.shipping_status === 'ready_to_print')
+  //   ));
+
+  console.log(allOrders);
+
 
   const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length;
 
@@ -208,51 +196,52 @@ export const MercadoLibre = () => {
       const now = Date.now();
 
       if (e.key === "Enter") {
-        const codigo = bufferScanRef.current.trim();
-        const totalTime = now - firstKeyTime.current;
+  const codigo = bufferScanRef.current.trim();
+  const totalTime = now - firstKeyTime.current;
 
-        if (codigo && totalTime < 300) {
-          e.preventDefault();
+  if (codigo && totalTime < 300) {
+    e.preventDefault();
 
-          let ordenEncontrada: Order | null = null;
-          const todosLosIds = { ...idsDelArchivoFemex, ...idsDelArchivoBlow };
-          const todasLasOrdenes = [...ordersFemex, ...ordersBlow];
+    let ordenEncontrada: Order | null = null;
+    const todosLosIds = { ...idsDelArchivoFemex, ...idsDelArchivoBlow };
+    const todasLasOrdenes = [...ordersFemex, ...ordersBlow];
 
-          const entradaMatch = Object.entries(todosLosIds).find(
-            ([, valor]) => valor !== null && String(valor) === codigo
-          );
+    // El código escaneado (shipping id de la etiqueta) está en los valores del mapa
+    const entradaMatch = Object.entries(todosLosIds).find(
+      ([, valor]) => valor !== null && String(valor) === codigo
+    );
 
-          if (entradaMatch) {
-            const [idOrden] = entradaMatch;
-            ordenEncontrada = todasLasOrdenes.find(
-              (o) =>
-                String(o.numeroOperacion).endsWith(idOrden) ||
-                idOrden.endsWith(String(o.numeroOperacion))
-            ) || null;
-          }
+    if (entradaMatch) {
+      const [shippingId] = entradaMatch;
+      // ✅ Buscar la orden por shipping_id
+      ordenEncontrada = todasLasOrdenes.find(
+        (o) => getShippingIdFromOrder(o) === shippingId
+      ) || null;
+    }
 
-          if (!ordenEncontrada) {
-            ordenEncontrada = todasLasOrdenes.find(
-              (o) => String(o.numeroOperacion) === codigo
-            ) || null;
-          }
+    // Fallback: por si escanean un numeroOperacion interno tuyo
+    if (!ordenEncontrada) {
+      ordenEncontrada = todasLasOrdenes.find(
+        (o) => String(o.numeroOperacion) === codigo
+      ) || null;
+    }
 
-          if (ordenEncontrada && ordenEncontrada.tipo_envio !== "cancelada") {
-            handleIniciarScan(ordenEncontrada.numeroOperacion);
-          } else if (ordenEncontrada?.tipo_envio === "cancelada") {
-            sweetAlert.warning("Orden cancelada", "Esta orden está cancelada.");
-          } else {
-            sweetAlert.warning(
-              "Orden no encontrada",
-              `El código "${codigo}" no coincide con ninguna orden cargada.`
-            );
-          }
-        }
+    if (ordenEncontrada && ordenEncontrada.tipo_envio !== "cancelada") {
+      handleIniciarScan(ordenEncontrada.numeroOperacion);
+    } else if (ordenEncontrada?.tipo_envio === "cancelada") {
+      sweetAlert.warning("Orden cancelada", "Esta orden está cancelada.");
+    } else {
+      sweetAlert.warning(
+        "Orden no encontrada",
+        `El código "${codigo}" no coincide con ninguna orden cargada.`
+      );
+    }
+  }
 
-        bufferScanRef.current = "";
-        firstKeyTime.current = 0;
-        return;
-      }
+  bufferScanRef.current = "";
+  firstKeyTime.current = 0;
+  return;
+}
 
       if (e.key.length === 1) {
         if (firstKeyTime.current === 0) {
@@ -270,60 +259,57 @@ export const MercadoLibre = () => {
   }, [modoScanner, ordenEnScan, idsDelArchivoFemex, idsDelArchivoBlow, ordersFemex, ordersBlow, handleIniciarScan]);
 
   // ─── 🔄 3. Recalcular filtro automáticamente cuando cambian órdenes o IDs ───
-  useEffect(() => {
-    if (Object.keys(idsDelArchivoFemex).length > 0 && ordersFemex.length > 0) {
-      const idsKeys = Object.keys(idsDelArchivoFemex);
-      const coincidentesFemex = ordersFemex.filter((o: Order) => {
-        if (esRetiroLocalPendiente(o)) return true;
+  // ─── 🔄 3. Recalcular filtro automáticamente cuando cambian órdenes o IDs ───
+useEffect(() => {
+  if (Object.keys(idsDelArchivoFemex).length > 0 && ordersFemex.length > 0) {
+    const idsKeys = Object.keys(idsDelArchivoFemex);
+    const coincidentesFemex = ordersFemex.filter((o: Order) => {
+      if (esRetiroLocalPendiente(o)) return true;
+      const sid = getShippingIdFromOrder(o); // ✅
+      return sid && idsKeys.some((id) => sid === id || sid.endsWith(id));
+    });
+    setOrdenesVisiblesFemex(coincidentesFemex);
+  }
 
-        const num = String(o.numeroOperacion);
-        return idsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-      });
-      setOrdenesVisiblesFemex(coincidentesFemex);
-    }
-
-    if (Object.keys(idsDelArchivoBlow).length > 0 && ordersBlow.length > 0) {
-      const idsKeys = Object.keys(idsDelArchivoBlow);
-      const coincidentesBlow = ordersBlow.filter((o: Order) => {
-        if (esRetiroLocalPendiente(o)) return true;
-
-        const num = String(o.numeroOperacion);
-        return idsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-      });
-      setOrdenesVisiblesBlow(coincidentesBlow);
-    }
-  }, [ordersFemex, ordersBlow, idsDelArchivoFemex, idsDelArchivoBlow]);
+  if (Object.keys(idsDelArchivoBlow).length > 0 && ordersBlow.length > 0) {
+    const idsKeys = Object.keys(idsDelArchivoBlow);
+    const coincidentesBlow = ordersBlow.filter((o: Order) => {
+      if (esRetiroLocalPendiente(o)) return true;
+      const sid = getShippingIdFromOrder(o); // ✅
+      return sid && idsKeys.some((id) => sid === id || sid.endsWith(id));
+    });
+    setOrdenesVisiblesBlow(coincidentesBlow);
+  }
+}, [ordersFemex, ordersBlow, idsDelArchivoFemex, idsDelArchivoBlow]);
 
   // ─── Toggle para mostrar/ocultar filtro ───
-  const toggleFiltro = () => {
-    const nuevoEstadoFemex = !mostrarFiltradasFemex;
-    const nuevoEstadoBlow = !mostrarFiltradasBlow;
+ const toggleFiltro = () => {
+  const nuevoEstadoFemex = !mostrarFiltradasFemex;
+  const nuevoEstadoBlow = !mostrarFiltradasBlow;
 
-    setMostrarFiltradasFemex(nuevoEstadoFemex);
-    setMostrarFiltradasBlow(nuevoEstadoBlow);
+  setMostrarFiltradasFemex(nuevoEstadoFemex);
+  setMostrarFiltradasBlow(nuevoEstadoBlow);
 
-    if (nuevoEstadoFemex && Object.keys(idsDelArchivoFemex).length > 0) {
-      const idsKeys = Object.keys(idsDelArchivoFemex);
-      const coincidentes = ordersFemex.filter((o: Order) => {
-        if (esRetiroLocalPendiente(o)) return true;
+  if (nuevoEstadoFemex && Object.keys(idsDelArchivoFemex).length > 0) {
+    const idsKeys = Object.keys(idsDelArchivoFemex);
+    const coincidentes = ordersFemex.filter((o: Order) => {
+      if (esRetiroLocalPendiente(o)) return true;
+      const sid = getShippingIdFromOrder(o); // ✅
+      return sid && idsKeys.some((id) => sid === id || sid.endsWith(id));
+    });
+    setOrdenesVisiblesFemex(coincidentes);
+  }
 
-        const num = String(o.numeroOperacion);
-        return idsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-      });
-      setOrdenesVisiblesFemex(coincidentes);
-    }
-
-    if (nuevoEstadoBlow && Object.keys(idsDelArchivoBlow).length > 0) {
-      const idsKeys = Object.keys(idsDelArchivoBlow);
-      const coincidentes = ordersBlow.filter((o: Order) => {
-        if (esRetiroLocalPendiente(o)) return true;
-
-        const num = String(o.numeroOperacion);
-        return idsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-      });
-      setOrdenesVisiblesBlow(coincidentes);
-    }
-  };
+  if (nuevoEstadoBlow && Object.keys(idsDelArchivoBlow).length > 0) {
+    const idsKeys = Object.keys(idsDelArchivoBlow);
+    const coincidentes = ordersBlow.filter((o: Order) => {
+      if (esRetiroLocalPendiente(o)) return true;
+      const sid = getShippingIdFromOrder(o); // ✅
+      return sid && idsKeys.some((id) => sid === id || sid.endsWith(id));
+    });
+    setOrdenesVisiblesBlow(coincidentes);
+  }
+};
 
   // ─── 🔄 1. Reconstrucción automática de vistas al recargar ───
   useEffect(() => {
@@ -596,118 +582,114 @@ export const MercadoLibre = () => {
   };
 
   const handleArchivoTxt = (content: string, fileName: string) => {
-    const empresa = detectarEmpresaDesdeArchivo(content);
+  const empresa = detectarEmpresaDesdeArchivo(content);
 
-    if (!empresa) {
-      sweetAlert.warning("No se pudo detectar la empresa del archivo.", "El archivo no contiene los identificadores de FEMEX o BLOW.");
+  if (!empresa) {
+    sweetAlert.warning("No se pudo detectar la empresa del archivo.", "El archivo no contiene los identificadores de FEMEX o BLOW.");
+    return;
+  }
+
+  const idsExtraidos = extraerIdsDeEtiqueta(content);
+  const idsKeys = Object.keys(idsExtraidos);
+
+  if (idsKeys.length === 0) {
+    sweetAlert.warning("No se encontraron IDs de envío en el archivo. Verificá el formato del ZPL.");
+    return;
+  }
+
+  if (empresa === 'femex') {
+    setIdsDelArchivoFemex(prev => {
+      const nuevosIds = { ...prev, ...idsExtraidos };
+
+      if (ordersFemex.length > 0) {
+        const todosLosIdsKeys = Object.keys(nuevosIds);
+        const coincidentes = ordersFemex.filter((o) => {
+          if (esRetiroLocalPendiente(o)) return true;
+          const sid = getShippingIdFromOrder(o); // ✅ AHORA COMPARA CONTRA shipping_id
+          return sid && todosLosIdsKeys.some((id) => sid === id || sid.endsWith(id));
+        });
+
+        setOrdenesVisiblesFemex(prevOrdenes => {
+          const combinadas = [...prevOrdenes, ...coincidentes];
+          const sinDuplicados = combinadas.filter((orden, index, self) =>
+            index === self.findIndex((o) => o.numeroOperacion === orden.numeroOperacion)
+          );
+          setMostrarFiltradasFemex(true);
+          return sinDuplicados;
+        });
+      }
+
+      return nuevosIds;
+    });
+
+    if (ordersFemex.length === 0) {
+      sweetAlert.warning(`Se encontraron ${idsKeys.length} IDs en el archivo, pero no hay órdenes de FEMEX cargadas. Primero obtené las órdenes.`);
       return;
     }
 
-    const idsExtraidos = extraerIdsDeEtiqueta(content);
-    const idsKeys = Object.keys(idsExtraidos);
+    const noEncontrados = idsKeys.filter(
+      (id) => !ordersFemex.some((o) => getShippingIdFromOrder(o) === id) // ✅
+    );
 
-    if (idsKeys.length === 0) {
-      sweetAlert.warning("No se encontraron IDs de venta en el archivo. Verificá el formato del ZPL.");
+    let mensaje = `✅ Se agregaron etiquetas de FEMEX a partir de "${fileName}".`;
+    if (noEncontrados.length > 0) {
+      mensaje += `<br/><br/>⚠️ ${noEncontrados.length} IDs de FEMEX no se encontraron en las órdenes cargadas.`;
+    }
+
+    sweetAlert.fire({
+      title: "📦 FEMEX - Etiquetas acumuladas",
+      html: mensaje,
+      icon: "success",
+      confirmButtonText: "OK",
+    });
+
+  } else {
+    setIdsDelArchivoBlow(prev => {
+      const nuevosIds = { ...prev, ...idsExtraidos };
+
+      if (ordersBlow.length > 0) {
+        const todosLosIdsKeys = Object.keys(nuevosIds);
+        const coincidentes = ordersBlow.filter((o) => {
+          if (esRetiroLocalPendiente(o)) return true;
+          const sid = getShippingIdFromOrder(o); // ✅
+          return sid && todosLosIdsKeys.some((id) => sid === id || sid.endsWith(id));
+        });
+
+        setOrdenesVisiblesBlow(prevOrdenes => {
+          const combinadas = [...prevOrdenes, ...coincidentes];
+          const sinDuplicados = combinadas.filter((orden, index, self) =>
+            index === self.findIndex((o) => o.numeroOperacion === orden.numeroOperacion)
+          );
+          setMostrarFiltradasBlow(true);
+          return sinDuplicados;
+        });
+      }
+
+      return nuevosIds;
+    });
+
+    if (ordersBlow.length === 0) {
+      sweetAlert.warning(`Se encontraron ${idsKeys.length} IDs en el archivo, pero no hay órdenes de BLOW cargadas. Primero obtené las órdenes.`);
       return;
     }
 
-    if (empresa === 'femex') {
-      setIdsDelArchivoFemex(prev => {
-        const nuevosIds = { ...prev, ...idsExtraidos };
+    const noEncontrados = idsKeys.filter(
+      (id) => !ordersBlow.some((o) => getShippingIdFromOrder(o) === id) // ✅
+    );
 
-        if (ordersFemex.length > 0) {
-          const todosLosIdsKeys = Object.keys(nuevosIds);
-          const coincidentes = ordersFemex.filter((o) => {
-            const num = String(o.numeroOperacion);
-            return todosLosIdsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-          });
-
-          setOrdenesVisiblesFemex(prevOrdenes => {
-            const combinadas = [...prevOrdenes, ...coincidentes];
-            const sinDuplicados = combinadas.filter((orden, index, self) =>
-              index === self.findIndex((o) => o.numeroOperacion === orden.numeroOperacion)
-            );
-            setMostrarFiltradasFemex(true);
-            return sinDuplicados;
-          });
-        }
-
-        return nuevosIds;
-      });
-
-      if (ordersFemex.length === 0) {
-        sweetAlert.warning(`Se encontraron ${idsKeys.length} IDs en el archivo, pero no hay órdenes de FEMEX cargadas. Primero obtené las órdenes.`);
-        return;
-      }
-
-      const noEncontrados = idsKeys.filter(
-        (id) => !ordersFemex.some((o) => {
-          const num = String(o.numeroOperacion);
-          return num.endsWith(id) || id.endsWith(num);
-        })
-      );
-
-      let mensaje = `✅ Se agregaron etiquetas de FEMEX a partir de "${fileName}".`;
-      if (noEncontrados.length > 0) {
-        mensaje += `<br/><br/>⚠️ ${noEncontrados.length} IDs de FEMEX no se encontraron en las órdenes cargadas.`;
-      }
-
-      sweetAlert.fire({
-        title: " FEMEX - Etiquetas acumuladas",
-        html: mensaje,
-        icon: "success",
-        confirmButtonText: "OK",
-      });
-
-    } else {
-      setIdsDelArchivoBlow(prev => {
-        const nuevosIds = { ...prev, ...idsExtraidos };
-
-        if (ordersBlow.length > 0) {
-          const todosLosIdsKeys = Object.keys(nuevosIds);
-          const coincidentes = ordersBlow.filter((o) => {
-            const num = String(o.numeroOperacion);
-            return todosLosIdsKeys.some((id) => num.endsWith(id) || id.endsWith(num));
-          });
-
-          setOrdenesVisiblesBlow(prevOrdenes => {
-            const combinadas = [...prevOrdenes, ...coincidentes];
-            const sinDuplicados = combinadas.filter((orden, index, self) =>
-              index === self.findIndex((o) => o.numeroOperacion === orden.numeroOperacion)
-            );
-            setMostrarFiltradasBlow(true);
-            return sinDuplicados;
-          });
-        }
-
-        return nuevosIds;
-      });
-
-      if (ordersBlow.length === 0) {
-        sweetAlert.warning(`Se encontraron ${idsKeys.length} IDs en el archivo, pero no hay órdenes de BLOW cargadas. Primero obtené las órdenes.`);
-        return;
-      }
-
-      const noEncontrados = idsKeys.filter(
-        (id) => !ordersBlow.some((o) => {
-          const num = String(o.numeroOperacion);
-          return num.endsWith(id) || id.endsWith(num);
-        })
-      );
-
-      let mensaje = `✅ Se agregaron etiquetas de BLOW a partir de "${fileName}".`;
-      if (noEncontrados.length > 0) {
-        mensaje += `<br/><br/>⚠️ ${noEncontrados.length} IDs de BLOW no se encontraron en las órdenes cargadas.`;
-      }
-
-      sweetAlert.fire({
-        title: "📦 BLOW - Etiquetas acumuladas",
-        html: mensaje,
-        icon: "success",
-        confirmButtonText: "OK",
-      });
+    let mensaje = `✅ Se agregaron etiquetas de BLOW a partir de "${fileName}".`;
+    if (noEncontrados.length > 0) {
+      mensaje += `<br/><br/>⚠️ ${noEncontrados.length} IDs de BLOW no se encontraron en las órdenes cargadas.`;
     }
-  };
+
+    sweetAlert.fire({
+      title: "📦 BLOW - Etiquetas acumuladas",
+      html: mensaje,
+      icon: "success",
+      confirmButtonText: "OK",
+    });
+  }
+};
 
   const expandirKitsEnOrdenesLocal = (ordenes: Order[], kitsMapLocal: Record<string, KitInfo>): Order[] => {
     return ordenes.map((orden) => {
@@ -941,7 +923,7 @@ export const MercadoLibre = () => {
             title={modoScanner ? "Desactivar modo scanner" : "Activar modo scanner"}
           >
             {modoScanner ? (
-              <span className="flex items-center gap-1.5">📡 Desavtivar Scanner</span>
+              <span className="flex items-center gap-1.5">📡 Desactivar Scanner</span>
             ) : (
               <span className="flex items-center gap-1.5">📡 Activar Scanner</span>
             )}

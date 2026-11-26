@@ -6,7 +6,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 // ✅ FUNCIÓN AUXILIAR: Crear objeto de orden para ordersByPack
-const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, tipo_envio, shipping_status) => {
+const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, tipo_envio, shipping_status, shipping_id = null) => {
   const sellerNicknameMap = {
     [process.env.ML_USER_ID_1]: "FEMEX",
     [process.env.ML_USER_ID_2]: "BLOW INK"
@@ -16,6 +16,7 @@ const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, 
 
   return {
     numeroOperacion: numeroOperacion,
+    shipping_id: String(shipping_id || ""),
     buyer_nickname: fullOrder.buyer?.nickname || "",
     seller_nickname: sellerNicknameMap[mlUserId] || "Desconocido",
     buyer_full_name,
@@ -318,7 +319,8 @@ const getVentas = async (req, res) => {
           numeroOperacion,
           etiqueta_impresa,
           tipo_envio,
-          shipping_status
+          shipping_status,
+          fullOrder.shipping?.id
         );
 
       }

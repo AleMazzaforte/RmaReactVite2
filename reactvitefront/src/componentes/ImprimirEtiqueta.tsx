@@ -463,13 +463,13 @@ export const ImprimirEtiqueta = () => {
               <div className="mt-4 flex space-x-4">
                 <button
                   onClick={descargarArchivoZPL}
-                  className="flex-1 py-2 px-4 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="flex-1 py-2 px-4 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 focus:outline-black focus:ring-2 focus:ring-green-500"
                 >
                   Descargar ZPL (.txt)
                 </button>
                 <button
                   onClick={generarPDF}
-                  className="flex-1 py-2 px-4 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="flex-1 py-2 px-4 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 focus:outline-black focus:ring-2 focus:ring-blue-500"
                 >
                   Generar PDF
                 </button>

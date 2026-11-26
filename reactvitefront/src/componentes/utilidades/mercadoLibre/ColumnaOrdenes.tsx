@@ -18,16 +18,16 @@ const getTipoEnvioLabel = (tipo: string): string => {
 
 const getShippingStatusLabel = (status?: string): { label: string; color: string } => {
   const statusMap: Record<string, { label: string; color: string }> = {
-    ready_to_print: { label: "📄 Etiqueta generada", color: "bg-blue-100 text-blue-800" }, 
+    ready_to_print: { label: "📄 Etiqueta generada", color: "bg-blue-100 text-blue-800" },
     pending: { label: "⏳ Pendiente", color: "bg-blue-100 text-blue-800" },
     printed: { label: "🖨️ Etiqueta impresa", color: "bg-green-100 text-green-800" },
     handling: { label: "⚙️ En proceso", color: "bg-yellow-100 text-yellow-800" },
     shipped: { label: "🚚 Enviado", color: "bg-purple-100 text-purple-800" },
     delivered: { label: "✅ Entregado", color: "bg-emerald-100 text-emerald-800" },
     dropped_off: { label: "📮 Despachado", color: "bg-purple-100 text-purple-800" },
-    in_transit: { label: "🚛 En tránsito", color: "bg-purple-100 text-purple-800" }, 
+    in_transit: { label: "🚛 En tránsito", color: "bg-purple-100 text-purple-800" },
     not_visited: { label: "⚠️ No visitado", color: "bg-orange-100 text-orange-800" },
-    cancelled: { label: "❌ Cancelado", color: "bg-red-100 text-red-800" }, 
+    cancelled: { label: "❌ Cancelado", color: "bg-red-100 text-red-800" },
     in_packing_list: { label: "📦 En lista de empaque", color: "bg-indigo-100 text-indigo-800" },
     error: { label: "⚠️ Error al obtener", color: "bg-gray-100 text-gray-800" },
     no_shipping: { label: "📭 Sin etiqueta", color: "bg-amber-100 text-amber-800" },
@@ -35,8 +35,8 @@ const getShippingStatusLabel = (status?: string): { label: string; color: string
     out_for_delivery: { label: "🚚 En camino", color: "bg-indigo-100 text-indigo-800" },
     buyer_rescheduled: { label: "Reprogramado por comprador", color: "bg-indigo-100 text-indigo-800" },
     rescheduled_by_meli: { label: "Reprogramado por Meli", color: "bg-red-100 text-red-800" },
-  
-    
+
+
   };
   return statusMap[status || "unknown"] || { label: "Sin estado", color: "bg-gray-100 text-gray-800" };
 };
@@ -99,8 +99,8 @@ export const ColumnaOrdenes: React.FC<ColumnaOrdenesProps> = ({
             <button
               onClick={() => setMostrarFiltradas(!mostrarFiltradas)}
               className={`px-3 py-1 text-sm rounded transition whitespace-nowrap border ${mostrarFiltradas
-                  ? "bg-gray-200 hover:bg-gray-300 text-gray-700 border-gray-300"
-                  : "bg-blue-100 hover:bg-blue-200 text-blue-800 border-blue-300 font-medium"
+                ? "bg-gray-200 hover:bg-gray-300 text-gray-700 border-gray-300"
+                : "bg-blue-100 hover:bg-blue-200 text-blue-800 border-blue-300 font-medium"
                 }`}
               title={mostrarFiltradas ? "Vuelve a mostrar todas las órdenes" : "Muestra solo las órdenes que coinciden con las etiquetas cargadas"}
             >
@@ -131,9 +131,9 @@ export const ColumnaOrdenes: React.FC<ColumnaOrdenesProps> = ({
             <div
               key={order.numeroOperacion}
               className={`rounded-lg p-4 shadow-sm relative border transition-all ${order.tipo_envio === "cancelada" ? "bg-gray-100 border-gray-300"
-                  : completo ? "bg-green-50 border-green-400 ring-2 ring-green-300"
-                    : order.tipo_envio === "retiro_local" ? "bg-amber-50 border-amber-200"
-                      : "bg-white border-gray-200"
+                : completo ? "bg-green-50 border-green-400 ring-2 ring-green-300"
+                  : order.tipo_envio === "retiro_local" ? "bg-amber-50 border-amber-200"
+                    : "bg-white border-gray-200"
                 } ${modoScanner && !completo ? "cursor-pointer hover:ring-2 hover:ring-blue-300" : ""}`}
               onClick={() => {
                 if (modoScanner && !completo && order.tipo_envio !== "cancelada") {
@@ -161,7 +161,16 @@ export const ColumnaOrdenes: React.FC<ColumnaOrdenesProps> = ({
               </div>
 
               <p className="text-sm text-gray-600 mt-1"><span className="font-medium">Comprador:</span> {order.buyer_full_name} ({order.buyer_nickname})</p>
-              <p className="text-sm text-gray-600 mt-1"><span className="font-medium">Fecha:</span> {formatDateToDisplay(order.date_created)}</p>
+              <div className="flex justify-between items-center text-sm text-gray-600 mt-1">
+                <p>
+                  <span className="font-medium">Fecha:</span> {formatDateToDisplay(order.date_created)}
+                </p>
+                {order.shipping_id && (
+                  <p className="font-meduim text-gray-900 px-2 py-0.5 rounded" title="ID de envío (shipping_id)">
+                    Envío: <span className="font-semibold text-gray-800">{order.shipping_id}</span>
+                  </p>
+                )}
+              </div>
 
               <div className="mt-2">
                 <p className="text-sm text-gray-700 font-medium">Items:</p>

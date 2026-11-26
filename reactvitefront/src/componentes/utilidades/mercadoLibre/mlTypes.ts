@@ -10,6 +10,7 @@ export interface OrderItem {
 
 export interface Order {
     numeroOperacion: string;
+    shipping_id?: string;
     buyer_nickname: string;
     seller_nickname: string;
     date_created: string;
