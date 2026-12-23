@@ -165,7 +165,7 @@ export const MercadoLibre = () => {
   //     (o.shipping_status === 'printed' || o.shipping_status === 'ready_to_print')
   //   ));
 
-  console.log(allOrders);
+  //console.log(allOrders);
 
 
   const redespachoFlex = allOrders.filter(o => o.tipo_envio === 'flex' && o.shipping_status === "rescheduled_by_meli").length;

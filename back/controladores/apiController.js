@@ -6,7 +6,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 // ✅ FUNCIÓN AUXILIAR: Crear objeto de orden para ordersByPack
-const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, tipo_envio, shipping_status, shipping_id = null) => {
+const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, tipo_envio, shipping_status, shipping_id = null, isDelayed = false) => {
   const sellerNicknameMap = {
     [process.env.ML_USER_ID_1]: "FEMEX",
     [process.env.ML_USER_ID_2]: "BLOW INK"
@@ -25,6 +25,7 @@ const crearOrdenBase = (fullOrder, mlUserId, numeroOperacion, etiqueta_impresa, 
     tipo_envio,
     shipping_status,
     status: fullOrder.status,
+    isDelayed,
     items: [],
   };
 };
@@ -251,6 +252,7 @@ const getVentas = async (req, res) => {
         let tipo_envio = "desconocido";
         let etiqueta_impresa = false;
         let shipping_status = 'unknown';
+        let isDelayed = false;
 
         // ✅ 1. PRIMERO determinar el tipo de envío (si hay shipping)
         if (fullOrder.shipping?.id) {
@@ -261,11 +263,31 @@ const getVentas = async (req, res) => {
             );
             const shipping = shipmentRes.data;
 
+            // 1. Obtener fechas en formato YYYY-MM-DD (Zona horaria Argentina)
+            // Usar estimated_delivery_limit como prioridad, fallback a estimated_delivery_time
+            const fechaLimite = shipping.shipping_option?.estimated_delivery_limit?.date 
+              || shipping.shipping_option?.estimated_delivery_time?.date;
+            const fechaHoy = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "America/Argentina/Buenos_Aires",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit"
+            }).format(new Date());
+            const fechaEntrega = fechaLimite ? fechaLimite.substring(0, 10) : null;
+
+            // 2. Evaluar estados terminales para evitar falsos positivos
+            const isCanceled = shipping.status === "canceled" || fullOrder.status === "cancelled";
+            const isDelivered = shipping.status === "delivered" || !!shipping.status_history?.date_delivered;
+            const isReceiverAbsent = shipping.substatus === "receiver_absent";
+
+            // 3. Determinar demora de forma segura
+            // NO marcar como demorado si: está cancelado, entregado, o el comprador estuvo ausente (reprogramado)
+            isDelayed = !isCanceled && !isDelivered && !isReceiverAbsent && !!fechaEntrega && fechaHoy > fechaEntrega;
+
             const estadoEnvio = determinarEstadoEnvio(shipping);
             etiqueta_impresa = estadoEnvio.etiqueta_impresa;
             tipo_envio = determinarTipoEnvio(shipping);
 
-            // ✅ 2. LUEGO verificar si está cancelada
             if (fullOrder.status === "cancelled") {
               shipping_status = 'cancelled';
             } else {
@@ -320,7 +342,8 @@ const getVentas = async (req, res) => {
           etiqueta_impresa,
           tipo_envio,
           shipping_status,
-          fullOrder.shipping?.id
+          fullOrder.shipping?.id,
+          isDelayed
         );
 
       }

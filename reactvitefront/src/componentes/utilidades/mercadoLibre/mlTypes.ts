@@ -19,6 +19,7 @@ export interface Order {
     items: OrderItem[];
     buyer_full_name?: string;
     shipping_status?: string;
+    isDelayed: boolean;
 }
 
 export interface ItemVerificacion {

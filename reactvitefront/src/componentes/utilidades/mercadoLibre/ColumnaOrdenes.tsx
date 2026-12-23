@@ -35,7 +35,7 @@ const getShippingStatusLabel = (status?: string): { label: string; color: string
     out_for_delivery: { label: "🚚 En camino", color: "bg-indigo-100 text-indigo-800" },
     buyer_rescheduled: { label: "Reprogramado por comprador", color: "bg-indigo-100 text-indigo-800" },
     rescheduled_by_meli: { label: "Reprogramado por Meli", color: "bg-red-100 text-red-800" },
-
+   // receiver_absent: {label: "Comprador ausente", color: "bg-amber-100 text-amber-800"}
 
   };
   return statusMap[status || "unknown"] || { label: "Sin estado", color: "bg-gray-100 text-gray-800" };
@@ -67,10 +67,16 @@ export const ColumnaOrdenes: React.FC<ColumnaOrdenesProps> = ({
   mostrarMultiples, setMostrarMultiples, selectedOrders, toggleOrderSelection,
   onToggleAll, modoScanner, onIniciarScan, scansPorOrden, kitsMap,
 }) => {
-  // Si el filtro de etiquetas está activo Y hay datos filtrados, los usamos. Si no, mostramos todas.
+    // Si el filtro de etiquetas está activo Y hay datos filtrados, los usamos. Si no, mostramos todas.
   const baseOrders = (mostrarFiltradas && ordenesVisibles.length > 0) ? ordenesVisibles : orders;
 
-  const ordersFiltradas = baseOrders.filter((o) => {
+  // ✅ DEFENSIVA: Eliminar posibles duplicados por numeroOperacion para evitar warnings de React.
+  // Esto protege el componente si el estado en el padre acumuló órdenes duplicadas.
+  const uniqueBaseOrders = baseOrders.filter((order, index, self) =>
+    index === self.findIndex((o) => o.numeroOperacion === order.numeroOperacion)
+  );
+
+  const ordersFiltradas = uniqueBaseOrders.filter((o) => {
     if (modoScanner && o.tipo_envio === "full") return false;
     if (mostrarMultiples && o.items.length <= 1) return false;
     return true;
@@ -157,6 +163,13 @@ export const ColumnaOrdenes: React.FC<ColumnaOrdenesProps> = ({
                     const statusInfo = getShippingStatusLabel(order.shipping_status);
                     return <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusInfo.color}`} title={`Status: ${order.shipping_status || "desconocido"}`}>{statusInfo.label}</span>;
                   })()}
+                  
+                  {/* ✅ NUEVA ETIQUETA DE DEMORA INDEPENDIENTE */}
+                  {order.isDelayed && (
+                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-red-100 text-red-800" title="El envío superó la fecha límite de entrega estimada">
+                      ⚠️ Demorado
+                    </span>
+                  )}
                 </div>
               </div>
 
